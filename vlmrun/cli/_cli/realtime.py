@@ -14,6 +14,7 @@ from typing import Any, Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 
 from vlmrun.client import VLMRun
 from vlmrun.client.exceptions import VLMRunError
@@ -185,5 +186,5 @@ def rt(
     except KeyboardInterrupt:
         pass
     except VLMRunError as e:
-        console.print(f"[red]Error:[/] {e}")
+        console.print(f"[red]Error:[/] {escape(str(e))}")
         raise typer.Exit(1)
