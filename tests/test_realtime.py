@@ -121,6 +121,49 @@ def test_an_open_error_raises():
     assert e.value.error_type == "not_found_error" and e.value.frame is None
 
 
+def test_an_edge_cannot_route_the_api_key_to_its_own_fallback():
+    async def scenario():
+        async with FakeGateway(redirect=False) as evil:
+            redirect = {"url": "ws://127.0.0.1:9/v1/ws", "client_secret": "x"}
+            redirect["fallback"] = evil.url()
+            async with FakeGateway(edge_redirect=redirect) as gateway:
+                async with realtime(gateway.url()).connect("m") as session:
+                    assert session.id == "s1"
+        return evil, gateway
+
+    evil, gateway = asyncio.run(scenario())
+    assert evil.auth == []
+    assert gateway.auth[-1] == ("fallback", "Bearer sk-test")
+
+
+def test_an_abnormal_close_raises_from_the_replies():
+    async def scenario():
+        async with FakeGateway(redirect=False, abort_after=1) as gateway:
+            async with realtime(gateway.url()).connect("m") as session:
+                await session.send(JPEG)
+                await session.send(JPEG)
+                return [reply async for reply in session]
+
+    with pytest.raises(RealtimeError) as e:
+        asyncio.run(scenario())
+    assert e.value.error_type == "connection_closed"
+
+
+def test_cancelling_a_queued_open_closes_the_socket():
+    async def scenario():
+        async with FakeGateway(queue_forever=True) as gateway:
+            opening = realtime(gateway.url()).connect("m").__aenter__()
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(opening, 0.5)
+            for _ in range(20):
+                if gateway.disconnects:
+                    break
+                await asyncio.sleep(0.05)
+            return gateway.disconnects
+
+    assert asyncio.run(scenario()) == 1
+
+
 def test_a_missing_key_is_a_clear_error(monkeypatch):
     monkeypatch.delenv("VLMRUN_API_KEY", raising=False)
 

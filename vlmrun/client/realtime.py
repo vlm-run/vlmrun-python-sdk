@@ -132,6 +132,7 @@ class RealtimeSession:
         self._ws = ws
         self._websockets = websockets
         self._next = 0.0
+        self._closing = False
         self._replies: asyncio.Queue = asyncio.Queue(maxsize=256)
         self._done = asyncio.Event()
         self._reader = asyncio.create_task(self._read())
@@ -175,6 +176,7 @@ class RealtimeSession:
         Returns:
             dict | None: The ``session.stats`` event, if it arrived.
         """
+        self._closing = True
         if not self.closed:
             try:
                 await self._ws.send(json.dumps({"type": "session.close"}))
@@ -224,8 +226,12 @@ class RealtimeSession:
                     case "session.stats":
                         self.stats = event
                         break
-        except self._websockets.ConnectionClosed:
-            pass
+        except self._websockets.ConnectionClosed as e:
+            if not self._closing and self.error is None:
+                self.error = RealtimeError(
+                    message=f"Connection closed before session.stats: {e}",
+                    error_type="connection_closed",
+                )
         finally:
             self._done.set()
             self._put(_DONE)
@@ -305,16 +311,7 @@ class Realtime:
         failures = (OSError, websockets.InvalidStatus, websockets.ConnectionClosed)
         while True:
             try:
-                ws = await websockets.connect(
-                    url,
-                    additional_headers={"Authorization": f"Bearer {key}"},
-                    max_size=None,
-                )
-                await ws.send(json.dumps(create))
-                while (event := json.loads(await ws.recv()))[
-                    "type"
-                ] == "session.queued":
-                    logger.info(f"Queued at position {event.get('position')}")
+                ws, event = await self._handshake(websockets, url, key, create)
             except failures:
                 if fallback is None:
                     raise
@@ -323,20 +320,30 @@ class Realtime:
             if event["type"] == "session.created":
                 return ws, event
             await ws.close()
+            trusted = event.get("fallback") if url == self.url else None
             if event["type"] == "session.redirect":
                 logger.info(
                     f"Redirected to {event.get('edge')} ({event.get('region')})"
                 )
-                url, key, fallback = (
-                    event["url"],
-                    event["client_secret"],
-                    event.get("fallback"),
-                )
-            elif fallback or event.get("fallback"):
-                url, key, fallback = (
-                    fallback or event["fallback"],
-                    self._client.api_key,
-                    None,
-                )
+                url, key = event["url"], event["client_secret"]
+                fallback = trusted or fallback
+            elif fallback or trusted:
+                url, key, fallback = fallback or trusted, self._client.api_key, None
             else:
                 raise RealtimeError.from_event(event)
+
+    @staticmethod
+    async def _handshake(
+        websockets: Any, url: str, key: str, create: dict
+    ) -> tuple[Any, dict]:
+        ws = await websockets.connect(
+            url, additional_headers={"Authorization": f"Bearer {key}"}, max_size=None
+        )
+        try:
+            await ws.send(json.dumps(create))
+            while (event := json.loads(await ws.recv()))["type"] == "session.queued":
+                logger.info(f"Queued at position {event.get('position')}")
+        except BaseException:
+            await ws.close()
+            raise
+        return ws, event

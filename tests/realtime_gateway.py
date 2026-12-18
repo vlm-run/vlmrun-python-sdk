@@ -25,13 +25,24 @@ class FakeGateway:
     Frame 2 is dropped, frame 3 errors, every other frame gets a caption + tags reply.
     """
 
-    def __init__(self, redirect=True, edge_fails=False, open_error=None, max_fps=20.0):
+    def __init__(
+        self,
+        redirect=True,
+        edge_fails=False,
+        open_error=None,
+        max_fps=20.0,
+        edge_redirect=None,
+        abort_after=None,
+        queue_forever=False,
+    ):
         self.redirect, self.edge_fails, self.open_error = (
             redirect,
             edge_fails,
             open_error,
         )
-        self.max_fps = max_fps
+        self.max_fps, self.edge_redirect = max_fps, edge_redirect
+        self.abort_after, self.queue_forever = abort_after, queue_forever
+        self.disconnects = 0
         self.auth: list[tuple[str, str]] = []
         self.creates: list[dict] = []
         self.frames = 0
@@ -70,6 +81,11 @@ class FakeGateway:
             error = {"error_type": self.open_error, "message": "nope", "frame": None}
             await ws.send(json.dumps({"type": "error", **error}))
             return await ws.close(1008)
+        if self.queue_forever:
+            await ws.send(json.dumps({"type": "session.queued", "position": 1}))
+            await ws.wait_closed()
+            self.disconnects += 1
+            return
         if where == "gateway" and self.redirect:
             await ws.send(
                 json.dumps(
@@ -88,6 +104,11 @@ class FakeGateway:
             return await ws.close()
         if where == "edge" and self.edge_fails:
             return await ws.close(1013)
+        if where == "edge" and self.edge_redirect:
+            await ws.send(
+                json.dumps({"type": "session.redirect", **self.edge_redirect})
+            )
+            return await ws.close()
         created = {
             "type": "session.created",
             "session_id": "s1",
@@ -96,6 +117,8 @@ class FakeGateway:
         await ws.send(json.dumps(created))
         async for message in ws:
             if isinstance(message, bytes):
+                if self.abort_after is not None and self.frames >= self.abort_after:
+                    return await ws.close(1011)
                 await ws.send(json.dumps(self.reply_to(message)))
             elif json.loads(message)["type"] == "session.close":
                 await ws.send(

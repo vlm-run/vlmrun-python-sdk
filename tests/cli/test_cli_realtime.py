@@ -95,3 +95,16 @@ def test_model_and_prompt_flags_replace_the_demo(tmp_path):
         "method": "segment",
         "prompt": "car",
     }
+
+
+def test_a_failed_session_exits_non_zero(tmp_path):
+    video = str(write_video(tmp_path / "clip.avi", 30))
+
+    async def scenario():
+        async with FakeGateway(redirect=False, abort_after=1) as gateway:
+            args = (video, "--fps", "5", "--no-window", "--url", gateway.url())
+            return await run_cli(*args)
+
+    code, out, err = asyncio.run(scenario())
+    assert code == 1, (out, err)
+    assert "connection_closed" in stats_of(out)["error"]

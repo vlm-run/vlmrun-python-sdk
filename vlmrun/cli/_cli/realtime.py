@@ -141,6 +141,8 @@ async def run(
             cap.release()
     error = str(session.error or "session closed before session.stats")
     print(json.dumps(session.stats or {"error": error}, indent=2))
+    if session.stats is None:
+        raise typer.Exit(1)
 
 
 def rt(
