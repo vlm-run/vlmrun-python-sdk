@@ -21,7 +21,7 @@ from vlmrun.constants import gateway_base_url  # noqa: E402
 
 pytestmark = pytest.mark.smoke
 
-API_KEY = os.environ.get("VLMRUN_M2M_KEY") or "vlmrun"
+API_KEY = os.environ.get("VLMRUN_M2M_KEY", "").strip() or "vlmrun"
 CATALOG = f"{gateway_base_url().removesuffix('/v1')}/openai/models"
 TIMEOUT_S = 90
 CAPTION = {
