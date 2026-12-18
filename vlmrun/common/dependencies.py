@@ -87,7 +87,7 @@ def require_pypdfium2():
     return pdfium
 
 
-def require_websockets():
+def require_websockets(extra: str = "ws"):
     """Import the ``websockets`` client or raise :class:`DependencyError`.
 
     Only the gateway's websocket transport needs it. Nothing imports it at
@@ -97,7 +97,7 @@ def require_websockets():
     try:
         import websockets
     except ImportError as e:
-        raise _dependency_error("websockets", extra="ws") from e
+        raise _dependency_error("websockets", extra=extra) from e
     return websockets
 
 

@@ -1,7 +1,7 @@
 """VLM Run API exceptions."""
 
 from dataclasses import dataclass, field
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 
 @dataclass
@@ -172,3 +172,31 @@ class NetworkError(APIError):
     request_id: Optional[str] = None
     error_type: str = "network_error"
     suggestion: str = "Check your internet connection and try again"
+
+
+@dataclass
+class RealtimeError(APIError):
+    """Exception raised for an ``error`` event on a Realtime API session."""
+
+    message: str = "Realtime session error"
+    error_type: str = "realtime_error"
+    event: Dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_event(cls, event: Dict[str, Any]) -> "RealtimeError":
+        """Build the error from the Gateway's ``error`` event."""
+        return cls(
+            message=event.get("message") or "Realtime session error",
+            error_type=event.get("error_type") or "realtime_error",
+            event=event,
+        )
+
+    @property
+    def frame(self) -> Optional[int]:
+        """The frame the error is for, or None for a session-level error."""
+        return self.event.get("frame")
+
+    @property
+    def retry_after(self) -> Optional[float]:
+        """Seconds to wait before a retry, when the Gateway gives one."""
+        return self.event.get("retry_after")
