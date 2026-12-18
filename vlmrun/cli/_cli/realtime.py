@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
+import signal
 import sys
 import textwrap
 import time
@@ -115,6 +117,9 @@ async def run(
 ) -> None:
     """Open the source and a session, stream, then print ``session.stats``."""
     cv2 = require_cv2()
+    with contextlib.suppress(NotImplementedError):
+        task = asyncio.current_task()
+        asyncio.get_running_loop().add_signal_handler(signal.SIGINT, task.cancel)
     src = int(source) if source.isdigit() else source
     cap = cv2.VideoCapture(src)
     if not cap.isOpened():
