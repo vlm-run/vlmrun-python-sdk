@@ -796,9 +796,9 @@ class TestDeclaredWebsocketsRange:
         assert any(op in operators for op in ("<", "<=")), "an upper bound is needed"
 
     def test_every_extra_declares_the_same_range(self):
-        """The `ws` extra and `all` both carry it; they must not drift apart."""
+        """The `ws`, `realtime` and `all` extras carry it; they must not drift apart."""
         specs = self._declared_specs()
-        assert len(specs) == 2, specs
+        assert len(specs) == 3, specs
         assert len(set(specs)) == 1, specs
 
     def test_the_installed_version_satisfies_what_is_declared(self):

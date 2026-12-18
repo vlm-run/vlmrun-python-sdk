@@ -50,12 +50,62 @@ The package provides optional features that can be installed based on your needs
   pip install "vlmrun[typesafe]"
   ```
 
+- Realtime API sessions and `vlmrun rt` (websockets, numpy, opencv-python):
+  ```bash
+  pip install "vlmrun[realtime]"
+  ```
+
 - All optional features:
   ```bash
   pip install "vlmrun[all]"
   ```
 
 The CLI and OpenAI-compatible gateway (`vlmrun gw chat`, `vlmrun chat`) work out of the box with `pip install vlmrun`.
+
+### Realtime API: a reply per video frame
+
+`vlmrun rt` streams a webcam, video file or stream URL over one session on `WS /v1/ws` and shows each reply live. Needs `pip install "vlmrun[realtime]"`.
+
+| Command | Does |
+| --- | --- |
+| `vlmrun rt` | webcam 0, caption + tags demo on `google/gemma4-e2b-it` |
+| `vlmrun rt clip.mp4 --model roboflow/rfdetr-large --fps 5` | a video file, one model, 5 fps |
+| `vlmrun rt rtsp://cam/stream --model facebook/sam3.1 --prompt person` | a stream URL, with a prompt |
+| `vlmrun rt clip.mp4 --no-window` | replies as JSON lines; no display needed |
+
+On exit, it prints the session stats (reads, dropped, cost, p50/p95 latency).
+
+```python
+import asyncio
+
+from vlmrun import VLMRun
+from vlmrun.client.realtime import schema
+
+client = VLMRun()
+
+
+async def main():
+    async with client.gateway.realtime.connect(
+        "google/gemma4-e2b-it",
+        prompt="Describe the frame.",
+        response_format=schema(caption=str, tags=list[str]),
+    ) as session:
+        await session.send("frame.jpg")      # bytes, a path, or a BGR numpy array
+        async for reply in session:          # one Reply per frame
+            print(reply.data)                # {"caption": ..., "tags": [...]}
+            break
+    print(session.stats)
+
+
+asyncio.run(main())
+```
+
+| `RealtimeSession` | Does |
+| --- | --- |
+| `send(frame)` | sends a frame at the next slot at `fps` |
+| `offer(frame)` | sends only if a slot is free now; call it per frame of a live source |
+| `latest`, `dropped`, `errors` | the last reply, frames the server dropped, per-frame errors |
+| `close()` | ends the session, returns `session.stats` (called on exit) |
 
 ### System One — typed decisions
 
