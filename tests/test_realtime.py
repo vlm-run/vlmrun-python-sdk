@@ -10,11 +10,18 @@ import pytest
 pytest.importorskip("websockets")
 cv2 = pytest.importorskip("cv2")
 import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
 
 from tests.realtime_gateway import FakeGateway  # noqa: E402
 from vlmrun.client import VLMRun  # noqa: E402
 from vlmrun.client.exceptions import ConfigurationError, RealtimeError  # noqa: E402
-from vlmrun.client.realtime import Realtime, Reply, realtime_url, schema  # noqa: E402
+from vlmrun.client.realtime import (  # noqa: E402
+    Realtime,
+    Reply,
+    encode,
+    realtime_url,
+    schema,
+)
 
 JPEG = cv2.imencode(".jpg", np.zeros((8, 8, 3), np.uint8))[1].tobytes()
 CAPTION = schema(caption=str, tags=list[str])
@@ -162,6 +169,36 @@ def test_cancelling_a_queued_open_closes_the_socket():
             return gateway.disconnects
 
     assert asyncio.run(scenario()) == 1
+
+
+def test_edge_and_region_go_on_the_gateway_socket():
+    async def scenario():
+        async with FakeGateway(redirect=False) as gateway:
+            connect = realtime(gateway.url()).connect
+            async with connect("m", edge="none"):
+                pass
+            async with connect("m", region="us-west"):
+                pass
+        return gateway
+
+    assert asyncio.run(scenario()).paths == [
+        "/v1/ws?edge=none",
+        "/v1/ws?region=us-west",
+    ]
+
+
+def test_pil_images_and_numpy_frames_encode_as_jpeg():
+    image = Image.new("RGB", (8, 8), (255, 0, 0))
+    for frame in (image, image.convert("RGBA"), np.zeros((8, 8, 3), np.uint8)):
+        assert encode(frame)[:3] == b"\xff\xd8\xff"
+
+
+def test_the_client_exposes_realtime_at_the_top_level(monkeypatch):
+    monkeypatch.delenv("VLMRUN_GATEWAY_BASE_URL", raising=False)
+    monkeypatch.delenv("VLMRUN_GATEWAY_URL", raising=False)
+    client = VLMRun(api_key="k", require_api_key=False)
+    assert client.realtime is client.gateway.realtime
+    assert client.realtime.url == "wss://gateway.vlm.run/v1/ws"
 
 
 def test_a_missing_key_is_a_clear_error(monkeypatch):

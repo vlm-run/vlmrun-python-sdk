@@ -108,3 +108,17 @@ def test_a_failed_session_exits_non_zero(tmp_path):
     code, out, err = asyncio.run(scenario())
     assert code == 1, (out, err)
     assert "connection_closed" in stats_of(out)["error"]
+
+
+def test_edge_and_region_flags_reach_the_socket(tmp_path):
+    video = str(write_video(tmp_path / "clip.avi", 5))
+
+    async def scenario():
+        async with FakeGateway(redirect=False) as gateway:
+            flags = ("--edge", "none", "--region", "us-east")
+            args = (video, *flags, "--no-window", "--url", gateway.url())
+            return gateway, *(await run_cli(*args))
+
+    gateway, code, _, err = asyncio.run(scenario())
+    assert code == 0, err
+    assert gateway.paths == ["/v1/ws?edge=none&region=us-east"]

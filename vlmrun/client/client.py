@@ -138,6 +138,15 @@ class VLMRun:
         return __version__
 
     @cached_property
+    def realtime(self):
+        """Realtime API sessions, as ``client.realtime.connect(...)``.
+
+        Returns:
+            Realtime: The same resource as ``client.gateway.realtime``.
+        """
+        return self.gateway.realtime
+
+    @cached_property
     def requestor(self):
         """Requestor for the API."""
         return APIRequestor(self, timeout=self.timeout, max_retries=self.max_retries)

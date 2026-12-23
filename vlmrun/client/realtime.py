@@ -3,20 +3,29 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, get_args, get_origin
+from urllib.parse import urlencode
 
 from loguru import logger
+from PIL import Image
 from pydantic import BaseModel, ConfigDict
 
 from vlmrun.client.exceptions import ConfigurationError, RealtimeError
 from vlmrun.common.dependencies import require_cv2, require_websockets
 from vlmrun.constants import gateway_base_url
 from vlmrun.types.abstract import VLMRunProtocol
+
+try:
+    import cv2
+    import numpy as np
+except ImportError:
+    cv2 = np = None
 
 REALTIME_PATH = "/ws"
 _DONE = object()
@@ -57,11 +66,12 @@ def schema(name: str = "frame", **fields: type) -> dict:
     return {"type": "json_schema", "json_schema": {"name": name, "schema": body}}
 
 
-def encode(frame: Any) -> bytes:
-    """Return the image bytes for a frame.
+def encode(frame: np.ndarray | Image.Image | bytes | str | Path) -> bytes:
+    """Return the JPEG bytes for a frame.
 
     Args:
-        frame: Image bytes, a file path, or a BGR numpy array (sent as JPEG).
+        frame: A BGR numpy array (as from OpenCV), a PIL image, encoded image
+            bytes, or an image file path.
 
     Returns:
         bytes: The encoded frame.
@@ -70,11 +80,16 @@ def encode(frame: Any) -> bytes:
         DependencyError: If a numpy frame is given and OpenCV is not installed.
         ValueError: If OpenCV cannot encode the frame.
     """
+    if isinstance(frame, Image.Image):
+        buffer = io.BytesIO()
+        frame.convert("RGB").save(buffer, format="JPEG", quality=80)
+        return buffer.getvalue()
     if isinstance(frame, (bytes, bytearray, memoryview)):
         return bytes(frame)
     if isinstance(frame, (str, Path)):
         return Path(frame).read_bytes()
-    cv2 = require_cv2()
+    if cv2 is None:
+        require_cv2()
     ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
     if not ok:
         raise ValueError("Could not encode the frame as JPEG")
@@ -142,22 +157,22 @@ class RealtimeSession:
         """True once the session has ended."""
         return self._done.is_set()
 
-    async def send(self, frame: Any) -> None:
+    async def send(self, frame: np.ndarray | Image.Image | bytes) -> None:
         """Send a frame, waiting for the next slot at ``fps``.
 
         Args:
-            frame: Image bytes, a file path, or a BGR numpy array.
+            frame: A BGR numpy array, a PIL image, or encoded image bytes.
         """
         await asyncio.sleep(max(0.0, self._next - time.monotonic()))
         await self._push(frame)
 
-    async def offer(self, frame: Any) -> bool:
+    async def offer(self, frame: np.ndarray | Image.Image | bytes) -> bool:
         """Send a frame only if a slot at ``fps`` is free now.
 
         Call it on every frame of a live source; frames between slots are skipped.
 
         Args:
-            frame: Image bytes, a file path, or a BGR numpy array.
+            frame: A BGR numpy array, a PIL image, or encoded image bytes.
 
         Returns:
             bool: True if the frame was sent.
@@ -259,6 +274,8 @@ class Realtime:
         prompt: str | None = None,
         response_format: dict | None = None,
         fps: float | None = None,
+        edge: str | None = None,
+        region: str | None = None,
         **options: Any,
     ) -> AsyncIterator[RealtimeSession]:
         """Open a session, and close it on exit.
@@ -272,6 +289,10 @@ class Realtime:
             prompt: Text sent with every frame.
             response_format: A JSON-schema response format, e.g. from :func:`schema`.
             fps: Frames per second to send. Defaults to the session's ``max_fps``.
+            edge: An edge cluster to serve the session, or ``"none"`` to stay on
+                the gateway. Defaults to the nearest edge with room.
+            region: A region to serve the session in (``us-west``,
+                ``us-central``, ``us-east``). Defaults to the nearest.
             **options: Other ``session.create`` fields (``max_tokens``,
                 ``method_params``, ...).
 
@@ -299,15 +320,23 @@ class Realtime:
             **options,
         }
         create = {k: v for k, v in create.items() if v is not None}
-        ws, created = await self._open(websockets, create)
+        query = urlencode(
+            {k: v for k, v in {"edge": edge, "region": region}.items() if v}
+        )
+        url = (
+            f"{self.url}{'&' if '?' in self.url else '?'}{query}" if query else self.url
+        )
+        ws, created = await self._open(websockets, create, url)
         session = RealtimeSession(ws, created, fps, websockets)
         try:
             yield session
         finally:
             await session.close()
 
-    async def _open(self, websockets: Any, create: dict) -> tuple[Any, dict]:
-        url, key, fallback = self.url, self._client.api_key, None
+    async def _open(
+        self, websockets: Any, create: dict, gateway: str
+    ) -> tuple[Any, dict]:
+        url, key, fallback = gateway, self._client.api_key, None
         failures = (OSError, websockets.InvalidStatus, websockets.ConnectionClosed)
         while True:
             try:
@@ -320,7 +349,7 @@ class Realtime:
             if event["type"] == "session.created":
                 return ws, event
             await ws.close()
-            trusted = event.get("fallback") if url == self.url else None
+            trusted = event.get("fallback") if url == gateway else None
             if event["type"] == "session.redirect":
                 logger.info(
                     f"Redirected to {event.get('edge')} ({event.get('region')})"

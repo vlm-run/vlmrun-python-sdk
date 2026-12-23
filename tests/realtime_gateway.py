@@ -43,6 +43,7 @@ class FakeGateway:
         self.max_fps, self.edge_redirect = max_fps, edge_redirect
         self.abort_after, self.queue_forever = abort_after, queue_forever
         self.disconnects = 0
+        self.paths: list[str] = []
         self.auth: list[tuple[str, str]] = []
         self.creates: list[dict] = []
         self.frames = 0
@@ -75,6 +76,7 @@ class FakeGateway:
         if "edge=none" in ws.request.path:
             where = "fallback"
         self.auth.append((where, ws.request.headers["Authorization"]))
+        self.paths.append(ws.request.path)
         create = json.loads(await ws.recv())
         self.creates.append(create)
         if self.open_error:

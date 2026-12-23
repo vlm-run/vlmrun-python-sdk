@@ -225,11 +225,12 @@ class Gateway:
 
         Example:
             ```python
-            from vlmrun import VLMRun
+            from PIL import Image
+            from vlmrun.client import VLMRun
 
             client = VLMRun()
-            async with client.gateway.realtime.connect("roboflow/rfdetr-large") as session:
-                await session.send("frame.jpg")
+            async with client.realtime.connect("roboflow/rfdetr-large") as session:
+                await session.send(Image.open("frame.jpg"))
                 reply = await anext(aiter(session))
             ```
 

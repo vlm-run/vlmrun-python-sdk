@@ -10,7 +10,7 @@ import signal
 import sys
 import textwrap
 import time
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 import typer
 from rich.console import Console
@@ -18,15 +18,30 @@ from rich.markup import escape
 
 from vlmrun.client import VLMRun
 from vlmrun.client.exceptions import VLMRunError
-from vlmrun.client.realtime import Realtime, RealtimeSession, Reply, schema
 from vlmrun.common.dependencies import require_cv2
+
+if TYPE_CHECKING:
+    from vlmrun.client.realtime import Realtime, RealtimeSession, Reply
 
 DEMO_MODEL = "google/gemma4-e2b-it"
 DEMO_PROMPT = (
     "Look at this frame. Return JSON with a short 'caption' (max 12 words) "
     "and 'tags': up to 6 lowercase names of the main objects you can see."
 )
-DEMO_FORMAT = schema(caption=str, tags=list[str])
+DEMO_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "frame",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "caption": {"type": "string"},
+                "tags": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["caption", "tags"],
+        },
+    },
+}
 MAX_WIDTH = 640
 
 RT_HELP = f"""Stream a webcam, video file or stream URL to the Realtime API.
@@ -163,11 +178,23 @@ def rt(
     url: Optional[str] = typer.Option(
         None, "--url", help="Realtime API socket. Default: /ws on the gateway."
     ),
+    edge: Optional[str] = typer.Option(
+        None,
+        "--edge",
+        help="Edge cluster to serve the session, or 'none' for the gateway.",
+    ),
+    region: Optional[str] = typer.Option(
+        None,
+        "--region",
+        help="Region to serve the session: us-west, us-central, us-east.",
+    ),
     no_window: bool = typer.Option(
         False, "--no-window", help="Print replies as JSON lines instead of a window."
     ),
 ) -> None:
     """Stream a video source to the Realtime API."""
+    from vlmrun.client.realtime import Realtime
+
     client: VLMRun = ctx.obj
     realtime = Realtime(client, url) if url else client.gateway.realtime
     demo = model is None and prompt is None
@@ -183,6 +210,8 @@ def rt(
                 method=method,
                 prompt=prompt,
                 fps=fps,
+                edge=edge,
+                region=region,
             )
         )
     except KeyboardInterrupt:
