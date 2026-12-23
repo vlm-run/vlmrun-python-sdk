@@ -98,7 +98,7 @@ jobs:
     environment: prod
     concurrency: smoke-${{ github.ref }}
     env:
-      VLMRUN_M2M_KEY: ${{ secrets.VLMRUN_M2M_KEY }}
+      VLMRUN_API_KEY: ${{ secrets.VLMRUN_API_KEY }}
 
     steps:
       - name: Checkout git repo

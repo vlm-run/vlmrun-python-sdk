@@ -68,10 +68,13 @@ The CLI and OpenAI-compatible gateway (`vlmrun gw chat`, `vlmrun chat`) work out
 
 | Command | Does |
 | --- | --- |
-| `vlmrun rt` | webcam 0, caption + tags demo on `google/gemma4-e2b-it` |
-| `vlmrun rt clip.mp4 --model roboflow/rfdetr-large --fps 5` | a video file, one model, 5 fps |
+| `vlmrun rt --model roboflow/rfdetr-large` | webcam 0 |
+| `vlmrun rt clip.mp4 --model roboflow/rfdetr-large --fps 5` | a video file at 5 fps |
 | `vlmrun rt rtsp://cam/stream --model facebook/sam3.1 --prompt person` | a stream URL, with a prompt |
-| `vlmrun rt clip.mp4 --no-window` | replies as JSON lines; no display needed |
+| `vlmrun rt --model google/gemma4-e2b-it --prompt "Describe the frame."` | a caption per frame |
+| `vlmrun rt clip.mp4 --model roboflow/rfdetr-large --no-window` | replies as JSON lines; no display needed |
+
+`--model` is required.
 
 On exit, it prints the session stats (reads, dropped, cost, p50/p95 latency). `--edge` and `--region` pick where the session runs.
 
@@ -146,7 +149,7 @@ asyncio.run(main())
 | `model`, `method` | the model, and its method (default: the model's default) |
 | `prompt`, `response_format` | text sent with every frame; a JSON schema, e.g. `schema(caption=str, tags=list[str])` |
 | `fps` | frames per second to send (default and cap: the session's `max_fps`) |
-| `edge` | an edge cluster to serve the session, or `"none"` to stay on the gateway (default: the nearest edge with room) |
+| `edge` | `"us-west"` or `"us-east"` to ask for that edge, or `"none"` to stay on the gateway (default: the nearest edge with room) |
 | `region` | `us-west`, `us-central` or `us-east` (default: the nearest) |
 
 | `RealtimeSession` | Does |

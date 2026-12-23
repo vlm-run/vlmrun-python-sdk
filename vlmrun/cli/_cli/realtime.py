@@ -10,7 +10,7 @@ import signal
 import sys
 import textwrap
 import time
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, get_args
 
 import typer
 from rich.console import Console
@@ -18,35 +18,16 @@ from rich.markup import escape
 
 from vlmrun.client import VLMRun
 from vlmrun.client.exceptions import VLMRunError
+from vlmrun.client.types import RealtimeEdge, RealtimeRegion
 from vlmrun.common.dependencies import require_cv2
 
 if TYPE_CHECKING:
     from vlmrun.client.realtime import Realtime, RealtimeSession, Reply
 
-DEMO_MODEL = "google/gemma4-e2b-it"
-DEMO_PROMPT = (
-    "Look at this frame. Return JSON with a short 'caption' (max 12 words) "
-    "and 'tags': up to 6 lowercase names of the main objects you can see."
-)
-DEMO_FORMAT = {
-    "type": "json_schema",
-    "json_schema": {
-        "name": "frame",
-        "schema": {
-            "type": "object",
-            "properties": {
-                "caption": {"type": "string"},
-                "tags": {"type": "array", "items": {"type": "string"}},
-            },
-            "required": ["caption", "tags"],
-        },
-    },
-}
 MAX_WIDTH = 640
 
-RT_HELP = f"""Stream a webcam, video file or stream URL to the Realtime API.
+RT_HELP = """Stream a webcam, video file or stream URL to the Realtime API.
 
-With no --model and no --prompt, it runs a caption + tags demo on {DEMO_MODEL}.
 A window shows each reply on the frame; without one (or with --no-window),
 replies print as JSON lines. On exit it prints the session stats.
 
@@ -54,12 +35,20 @@ Needs the realtime extra: pip install "vlmrun\\[realtime]"
 
 Examples:
 
-  vlmrun rt                                       # webcam 0, demo
+  vlmrun rt --model roboflow/rfdetr-large                  # webcam 0
   vlmrun rt clip.mp4 --model roboflow/rfdetr-large --fps 5
   vlmrun rt rtsp://cam/stream --model facebook/sam3.1 --prompt person
+  vlmrun rt --model google/gemma4-e2b-it --prompt "Describe the frame."
 """
 
 console = Console(stderr=True)
+
+
+def one_of(value: str | None, choices: Any) -> str | None:
+    """Return ``value`` if it is one of a ``Literal``'s values, else a usage error."""
+    if value is None or value in get_args(choices):
+        return value
+    raise typer.BadParameter(f"{value!r} is not one of {', '.join(get_args(choices))}")
 
 
 def has_display() -> bool:
@@ -128,9 +117,7 @@ async def stream(
         cv2.destroyAllWindows()
 
 
-async def run(
-    realtime: Realtime, source: str, demo: bool, window: bool, **create: Any
-) -> None:
+async def run(realtime: Realtime, source: str, window: bool, **create: Any) -> None:
     """Open the source and a session, stream, then print ``session.stats``."""
     cv2 = require_cv2()
     with contextlib.suppress(NotImplementedError):
@@ -141,9 +128,6 @@ async def run(
     if not cap.isOpened():
         raise typer.BadParameter(f"Could not open {source!r}", param_hint="SOURCE")
     frame_s = 0.0 if isinstance(src, int) else 1 / (cap.get(cv2.CAP_PROP_FPS) or 30)
-    if demo:
-        create.update(prompt=DEMO_PROMPT, response_format=DEMO_FORMAT)
-        create["method"] = create["method"] or "chat"
     async with realtime.connect(**create) as session:
         console.print(
             f"session {session.id} max_fps={session.max_fps:g} -> sending {session.fps:g} fps"
@@ -163,8 +147,8 @@ async def run(
 def rt(
     ctx: typer.Context,
     source: str = typer.Argument("0", help="Webcam index, video file or stream URL."),
-    model: Optional[str] = typer.Option(
-        None, "--model", "-m", help=f"Model id. Default: {DEMO_MODEL} demo."
+    model: str = typer.Option(
+        ..., "--model", "-m", help="Model id, e.g. roboflow/rfdetr-large."
     ),
     method: Optional[str] = typer.Option(
         None, "--method", help="Model method. Default: the model's default."
@@ -181,12 +165,14 @@ def rt(
     edge: Optional[str] = typer.Option(
         None,
         "--edge",
-        help="Edge cluster to serve the session, or 'none' for the gateway.",
+        callback=lambda v: one_of(v, RealtimeEdge),
+        help="Edge cluster to serve the session (us-west, us-east), or 'none' for the gateway.",
     ),
     region: Optional[str] = typer.Option(
         None,
         "--region",
-        help="Region to serve the session: us-west, us-central, us-east.",
+        callback=lambda v: one_of(v, RealtimeRegion),
+        help="Region to serve the session (us-west, us-central, us-east).",
     ),
     no_window: bool = typer.Option(
         False, "--no-window", help="Print replies as JSON lines instead of a window."
@@ -197,16 +183,14 @@ def rt(
 
     client: VLMRun = ctx.obj
     realtime = Realtime(client, url) if url else client.gateway.realtime
-    demo = model is None and prompt is None
     window = not no_window and has_display()
     try:
         asyncio.run(
             run(
                 realtime,
                 source,
-                demo,
                 window,
-                model=model or DEMO_MODEL,
+                model=model,
                 method=method,
                 prompt=prompt,
                 fps=fps,

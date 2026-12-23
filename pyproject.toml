@@ -100,7 +100,7 @@ testpaths = ["tests"]
 python_files = "test_*.py"
 addopts = "-v --tb=short -m 'not smoke'"
 markers = [
-    "smoke: every realtime model on the real gateway, with VLMRUN_M2M_KEY, else the anonymous key vlmrun",
+    "smoke: every realtime model on the real gateway, with VLMRUN_API_KEY, else the anonymous key vlmrun",
 ]
 
 [project.scripts]

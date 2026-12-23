@@ -16,7 +16,6 @@ cv2 = pytest.importorskip("cv2")
 import numpy as np  # noqa: E402
 
 from tests.realtime_gateway import FakeGateway  # noqa: E402
-from vlmrun.cli._cli.realtime import DEMO_FORMAT, DEMO_MODEL  # noqa: E402
 
 
 def write_video(path: Path, frames: int) -> Path:
@@ -52,8 +51,8 @@ def test_a_video_file_at_5_fps_prints_replies_then_stats(tmp_path):
 
     async def scenario():
         async with FakeGateway() as gateway:
-            args = (video, "--fps", "5", "--no-window", "--url", gateway.url())
-            return gateway, *(await run_cli(*args))
+            flags = ("--model", "google/gemma4-e2b-it", "--fps", "5", "--no-window")
+            return gateway, *(await run_cli(video, *flags, "--url", gateway.url()))
 
     gateway, code, out, err = asyncio.run(scenario())
     assert code == 0, err
@@ -61,8 +60,7 @@ def test_a_video_file_at_5_fps_prints_replies_then_stats(tmp_path):
     assert json.loads(first["content"]["text"])["caption"] == "frame 1"
     assert stats_of(out)["reads"] == 2 and "sending 5 fps" in err
     assert 4 <= gateway.frames <= 7
-    create = gateway.creates[0]
-    assert (create["model"], create["response_format"]) == (DEMO_MODEL, DEMO_FORMAT)
+    assert gateway.creates[0]["model"] == "google/gemma4-e2b-it"
 
 
 def test_ctrl_c_still_prints_stats_and_a_missing_display_falls_back(tmp_path):
@@ -70,14 +68,15 @@ def test_ctrl_c_still_prints_stats_and_a_missing_display_falls_back(tmp_path):
 
     async def scenario():
         async with FakeGateway() as gateway:
-            return await run_cli(video, "--url", gateway.url(), interrupt_after=4.0)
+            args = (video, "--model", "m", "--url", gateway.url())
+            return await run_cli(*args, interrupt_after=4.0)
 
     code, out, err = asyncio.run(scenario())
     assert code == 0, err
     assert stats_of(out)["reads"] == 2
 
 
-def test_model_and_prompt_flags_replace_the_demo(tmp_path):
+def test_the_flags_go_to_session_create(tmp_path):
     video = str(write_video(tmp_path / "clip.avi", 5))
     flags = ["--model", "facebook/sam3.1", "--method", "segment", "--prompt", "car"]
 
@@ -102,8 +101,8 @@ def test_a_failed_session_exits_non_zero(tmp_path):
 
     async def scenario():
         async with FakeGateway(redirect=False, abort_after=1) as gateway:
-            args = (video, "--fps", "5", "--no-window", "--url", gateway.url())
-            return await run_cli(*args)
+            flags = ("--model", "m", "--fps", "5", "--no-window")
+            return await run_cli(video, *flags, "--url", gateway.url())
 
     code, out, err = asyncio.run(scenario())
     assert code == 1, (out, err)
@@ -115,10 +114,21 @@ def test_edge_and_region_flags_reach_the_socket(tmp_path):
 
     async def scenario():
         async with FakeGateway(redirect=False) as gateway:
-            flags = ("--edge", "none", "--region", "us-east")
+            flags = ("--model", "m", "--edge", "none", "--region", "us-east")
             args = (video, *flags, "--no-window", "--url", gateway.url())
             return gateway, *(await run_cli(*args))
 
     gateway, code, _, err = asyncio.run(scenario())
     assert code == 0, err
     assert gateway.paths == ["/v1/ws?edge=none&region=us-east"]
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [(), ("--model", "m", "--region", "mars"), ("--model", "m", "--edge", "mars")],
+    ids=["no-model", "bad-region", "bad-edge"],
+)
+def test_a_missing_model_or_an_unknown_edge_is_a_usage_error(tmp_path, flags):
+    video = str(write_video(tmp_path / "clip.avi", 5))
+    code, _, err = asyncio.run(run_cli(video, "--no-window", *flags))
+    assert code == 2, err

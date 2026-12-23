@@ -17,6 +17,7 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict
 
 from vlmrun.client.exceptions import ConfigurationError, RealtimeError
+from vlmrun.client.types import RealtimeEdge, RealtimeRegion
 from vlmrun.common.dependencies import require_cv2, require_websockets
 from vlmrun.constants import gateway_base_url
 from vlmrun.types.abstract import VLMRunProtocol
@@ -274,8 +275,8 @@ class Realtime:
         prompt: str | None = None,
         response_format: dict | None = None,
         fps: float | None = None,
-        edge: str | None = None,
-        region: str | None = None,
+        edge: RealtimeEdge | None = None,
+        region: RealtimeRegion | None = None,
         **options: Any,
     ) -> AsyncIterator[RealtimeSession]:
         """Open a session, and close it on exit.

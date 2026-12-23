@@ -16,6 +16,9 @@ if TYPE_CHECKING:
 
 JobStatus = Literal["enqueued", "pending", "running", "completed", "failed", "paused"]
 
+RealtimeEdge = Literal["none", "us-west", "us-east"]
+RealtimeRegion = Literal["us-west", "us-central", "us-east"]
+
 # AgentToolset type - tool categories available for agent execution
 AgentToolset = Literal[
     "core",

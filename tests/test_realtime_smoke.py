@@ -21,7 +21,7 @@ from vlmrun.constants import gateway_base_url  # noqa: E402
 
 pytestmark = pytest.mark.smoke
 
-API_KEY = os.environ.get("VLMRUN_M2M_KEY", "").strip() or "vlmrun"
+API_KEY = os.environ.get("VLMRUN_API_KEY", "").strip() or "vlmrun"
 CATALOG = f"{gateway_base_url().removesuffix('/v1')}/openai/models"
 TIMEOUT_S = 90
 CAPTION = {
@@ -97,7 +97,12 @@ def test_a_session_returns_a_reply_and_stats(model, method, kwargs):
 
 
 @pytest.mark.parametrize(
-    "args", [(), ("--model", "roboflow/rfdetr-large")], ids=["demo", "flags"]
+    "args",
+    [
+        ("--model", "google/gemma4-e2b-it", "--prompt", "Describe the frame."),
+        ("--model", "roboflow/rfdetr-large"),
+    ],
+    ids=["chat", "detect"],
 )
 def test_the_cli_streams_a_video_file(tmp_path, args):
     video = str(tmp_path / "clip.avi")
