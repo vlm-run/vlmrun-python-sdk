@@ -95,7 +95,7 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: dev
+    environment: prod
     concurrency: smoke-${{ github.ref }}
     env:
       VLMRUN_M2M_KEY: ${{ secrets.VLMRUN_M2M_KEY }}
