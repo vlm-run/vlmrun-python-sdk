@@ -88,3 +88,30 @@ jobs:
       - name: Run all tests
         run: |
           make test
+
+  smoke:
+    # Every realtime model the gateway catalog lists, on the real gateway.
+    name: Smoke (realtime)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: prod
+    concurrency: smoke-${{ github.ref }}
+    env:
+      VLMRUN_API_KEY: ${{ secrets.VLMRUN_API_KEY }}
+
+    steps:
+      - name: Checkout git repo
+        uses: actions/checkout@v3
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          pip install uv
+          uv pip install --system -e '.[test,realtime]'
+
+      - name: Run smoke tests
+        run: pytest -m smoke tests/test_realtime_smoke.py -v

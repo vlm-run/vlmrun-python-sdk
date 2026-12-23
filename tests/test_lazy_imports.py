@@ -117,3 +117,12 @@ def test_schema_response_model_requires_vlmrun_hub(monkeypatch):
 
     with pytest.raises(ImportError, match="vlmrun.hub"):
         _ = schema.response_model
+
+
+def test_cli_import_does_not_load_opencv(monkeypatch):
+    """`vlmrun rt` imports OpenCV when it runs, not when any command starts."""
+    _purge_vlmrun_modules()
+    monkeypatch.delitem(sys.modules, "cv2", raising=False)
+    import vlmrun.cli.cli  # noqa: F401
+
+    assert "cv2" not in sys.modules

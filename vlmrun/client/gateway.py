@@ -219,6 +219,32 @@ class Gateway:
             timeout=self._client.timeout,
         )
 
+    @cached_property
+    def realtime(self):
+        """Realtime API sessions on this gateway's ``/ws`` socket.
+
+        Example:
+            ```python
+            from PIL import Image
+            from vlmrun.client import VLMRun
+
+            client = VLMRun()
+            async with client.realtime.connect("roboflow/rfdetr-large") as session:
+                await session.send(Image.open("frame.jpg"))
+                reply = await anext(aiter(session))
+            ```
+
+        Raises:
+            DependencyError: If ``websockets`` is not installed
+                (``pip install vlmrun[realtime]``), raised on connect.
+
+        Returns:
+            Realtime resource pointed at ``{gateway}/ws``.
+        """
+        from vlmrun.client.realtime import Realtime, realtime_url
+
+        return Realtime(self._client, url=realtime_url(self.base_url))
+
     def models(self) -> List[Any]:
         """List models available on the gateway.
 

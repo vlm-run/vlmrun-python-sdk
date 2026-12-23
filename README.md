@@ -50,12 +50,115 @@ The package provides optional features that can be installed based on your needs
   pip install "vlmrun[typesafe]"
   ```
 
+- Realtime API sessions and `vlmrun rt` (websockets, numpy, opencv-python):
+  ```bash
+  pip install "vlmrun[realtime]"
+  ```
+
 - All optional features:
   ```bash
   pip install "vlmrun[all]"
   ```
 
 The CLI and OpenAI-compatible gateway (`vlmrun gw chat`, `vlmrun chat`) work out of the box with `pip install vlmrun`.
+
+### Realtime API: a reply per video frame
+
+`vlmrun rt` streams a webcam, video file or stream URL over one session on `WS /v1/ws` and shows each reply live. Needs `pip install "vlmrun[realtime]"`.
+
+| Command | Does |
+| --- | --- |
+| `vlmrun rt --model roboflow/rfdetr-large` | webcam 0 |
+| `vlmrun rt clip.mp4 --model roboflow/rfdetr-large --fps 5` | a video file at 5 fps |
+| `vlmrun rt rtsp://cam/stream --model facebook/sam3.1 --prompt person` | a stream URL, with a prompt |
+| `vlmrun rt --model google/gemma4-e2b-it --prompt "Describe the frame."` | a caption per frame |
+| `vlmrun rt clip.mp4 --model roboflow/rfdetr-large --no-window` | replies as JSON lines; no display needed |
+
+`--model` is required.
+
+On exit, it prints the session stats (reads, dropped, cost, p50/p95 latency). `--edge` and `--region` pick where the session runs.
+
+```python
+import asyncio
+
+import cv2
+from vlmrun.client import VLMRun
+from vlmrun.client.realtime import RealtimeSession
+
+client = VLMRun()
+
+
+async def show(session: RealtimeSession) -> None:
+    async for reply in session:
+        match reply.content:
+            case {"object": "img.transcribe.json", "data": data}:
+                print(data)
+            case {"object": "img.transcribe.text", "text": text}:
+                print(text)
+            case {"object": "img.detect.bboxes", "items": boxes}:
+                for box in boxes:
+                    print(box["label"], box["score"], box["bbox_xywh"])
+            case {"object": "img.segment.masks", "items": masks}:
+                for mask in masks:
+                    print(mask["label"], mask["score"], mask["bbox_xywh"], mask.get("track_id"))
+            case {"object": "img.pose.kpts", "items": people}:
+                for person in people:
+                    print(person["score"], person["kpts_xy"])
+            case {"object": "img.pose.hands3d", "items": hands}:
+                for hand in hands:
+                    print(hand["side"], hand["kpts_xyz"])
+            case {"object": "img.ocr.lines", "items": lines}:
+                for line in lines:
+                    print(line["text"], line["bbox_xywh"])
+            case {"object": "img.embed.vector", "embedding": vector}:
+                print(len(vector))
+            case other:
+                print(other)
+
+
+async def main():
+    video = cv2.VideoCapture("clip.mp4")
+    async with client.realtime.connect("roboflow/rfdetr-large", fps=5) as session:
+        replies = asyncio.create_task(show(session))
+        while True:
+            ok, frame = video.read()
+            if not ok:
+                break
+            await session.send(frame)
+    await replies
+    print(session.stats)
+
+
+asyncio.run(main())
+```
+
+`send` and `offer` take a BGR `np.ndarray` (as from OpenCV) or a `PIL.Image.Image`, and send it as JPEG. Boxes, points and polygons are normalized to `[0, 1]`.
+
+| `content.object` | Models |
+| --- | --- |
+| `img.transcribe.json` | `google/gemma4-e2b-it` with a `response_format` |
+| `img.detect.bboxes` | `roboflow/rfdetr-large` |
+| `img.segment.masks` | `facebook/sam3.1` (with a `prompt`; `method="track"` adds `track_id`), `roboflow/rfdetr-seg-large` |
+| `img.pose.kpts` | `usyd-community/vitpose-plus-large` |
+| `img.pose.hands3d` | `geopavlakos/hamer` |
+| `img.ocr.lines` | `paddleocr/pp-ocrv6` |
+| `img.embed.vector` | `google/embeddinggemma-2` |
+
+| `connect(...)` | Does |
+| --- | --- |
+| `model`, `method` | the model, and its method (default: the model's default) |
+| `prompt`, `response_format` | text sent with every frame; a JSON schema, e.g. `schema(caption=str, tags=list[str])` |
+| `fps` | frames per second to send (default and cap: the session's `max_fps`) |
+| `edge` | `"us-west"` or `"us-east"` to ask for that edge, or `"none"` to stay on the gateway (default: the nearest edge with room) |
+| `region` | `us-west`, `us-central` or `us-east` (default: the nearest) |
+
+| `RealtimeSession` | Does |
+| --- | --- |
+| `send(frame)` | sends a frame at the next slot at `fps` |
+| `offer(frame)` | sends only if a slot is free now; call it per frame of a live source |
+| `async for reply in session` | one `Reply` (`frame_id`, `content`, `latency_ms`) per frame |
+| `latest`, `dropped`, `errors` | the last reply, frames the server dropped, per-frame errors |
+| `close()` | ends the session, returns `session.stats` (called on exit) |
 
 ### System One — typed decisions
 

@@ -22,6 +22,7 @@ from vlmrun.cli._cli.generate import GENERATE_HELP, generate
 from vlmrun.cli._cli.hub import app as hub_app
 from vlmrun.cli._cli.models import app as models_app
 from vlmrun.cli._cli.predictions import app as predictions_app
+from vlmrun.cli._cli.realtime import RT_HELP, rt
 from vlmrun.cli._cli.skills import app as skills_app
 
 app = typer.Typer(
@@ -72,8 +73,8 @@ def is_help_requested() -> bool:
 
 
 def is_gateway_subcommand(subcommand: str | None) -> bool:
-    """Return True when the invoked subcommand is the gateway CLI group."""
-    return subcommand in {"gw", "gateway"}
+    """Return True when the invoked subcommand runs on the gateway."""
+    return subcommand in {"gw", "gateway", "rt"}
 
 
 @app.callback()
@@ -137,6 +138,7 @@ app.command(
     no_args_is_help=True,
     context_settings={"max_content_width": 120},
 )(generate)
+app.command("rt", help=RT_HELP, context_settings={"max_content_width": 120})(rt)
 app.add_typer(executions_app, name="executions")
 app.add_typer(predictions_app, name="predictions")
 app.add_typer(files_app, name="files")

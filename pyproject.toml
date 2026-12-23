@@ -73,6 +73,11 @@ ws = [
     # name resolves to the legacy client, which takes `extra_headers` instead.
     "websockets>=14.0,<18.0",
 ]
+realtime = [
+    "numpy>=1.24.0,<3.0",
+    "opencv-python>=4.8.0,<6.0",
+    "websockets>=14.0,<18.0",
+]
 all = [
     "numpy>=1.24.0,<3.0",
     "opencv-python>=4.8.0,<6.0",
@@ -93,7 +98,10 @@ namespaces = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = "test_*.py"
-addopts = "-v --tb=short"
+addopts = "-v --tb=short -m 'not smoke'"
+markers = [
+    "smoke: every realtime model on the real gateway, with VLMRUN_API_KEY, else the anonymous key vlmrun",
+]
 
 [project.scripts]
 vlmrun = "vlmrun.cli.cli:app"
