@@ -456,7 +456,11 @@ class VideoReader(BaseVideoReader):
             emitted += 1
             if max_frames is not None and emitted >= max_frames:
                 return
-            next_at = max(next_at + interval_s, timestamp_s + interval_s)
+            next_at += interval_s
+            if next_at <= timestamp_s:
+                # Reset only when a gap skips an entire mark. Ordinary frame
+                # rounding must not shift all subsequent sampling times.
+                next_at = timestamp_s + interval_s
 
 
 class VideoWriter:
