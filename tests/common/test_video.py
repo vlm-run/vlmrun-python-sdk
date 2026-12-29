@@ -226,6 +226,14 @@ class TestFrames:
             assert len(list(reader.frames(2.0))) == 14
             assert len(list(reader.frames(0.5))) == 4
 
+    def test_rate_that_does_not_divide_source_follows_fixed_marks(self, sample_video):
+        with VideoReader(sample_video) as reader:
+            sampled = list(reader.frames(7.0))
+
+        assert [frame.index for frame in sampled] == [
+            (25 * mark + 3) // 7 for mark in range(47)
+        ]
+
     def test_a_rate_above_the_native_one_returns_every_frame(self, sample_video):
         """Nothing is interpolated, and no frame is emitted twice."""
         with VideoReader(sample_video) as reader:
